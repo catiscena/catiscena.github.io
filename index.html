@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Perspectiva</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f1f1ee;
+    --line: rgba(241, 241, 238, .5);
+    --serif: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: #000; overflow: hidden; }
+  body {
+    color: var(--paper); font-family: var(--serif);
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  .layer { position: fixed; inset: 0; }
+  video {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; background: #000; opacity: 0;
+  }
+  #dim { background: #000; opacity: 0; transition: opacity 2.5s ease; pointer-events: none; }
+
+  /* Start */
+  #start {
+    display: grid; place-items: center; z-index: 40; background: #000;
+    cursor: pointer; transition: opacity 1.6s ease;
+  }
+  #start p { font-weight: 300; font-size: 1.15rem; letter-spacing: .3em; opacity: .55; text-align: center; padding: 0 1.5rem; }
+  #start.gone { opacity: 0; pointer-events: none; }
+
+  /* Cuvântul secret */
+  #gate {
+    display: grid; place-items: center; z-index: 10; opacity: 0;
+    transition: opacity 1.8s ease; pointer-events: none;
+  }
+  #gate.on { opacity: 1; pointer-events: auto; cursor: text; }
+  #slots { display: flex; gap: clamp(.35rem, 1.6vw, 1rem); padding: 0 .75rem; }
+  .slot {
+    width: clamp(1.4rem, 6vw, 3.2rem); height: clamp(2.4rem, 9vw, 4.4rem);
+    border-bottom: 2px solid var(--line);
+    display: grid; place-items: end center; padding-bottom: .15em;
+    font-size: clamp(1.5rem, 6vw, 3rem); font-weight: 300; line-height: 1;
+    transition: border-color .3s;
+  }
+  .slot.cur { border-color: var(--paper); animation: blink 1.1s steps(2, jump-none) infinite; }
+  @keyframes blink { 50% { border-color: var(--line); } }
+  #slots.shake { animation: shake .5s; }
+  @keyframes shake {
+    20% { transform: translateX(-10px); } 40% { transform: translateX(9px); }
+    60% { transform: translateX(-6px); } 80% { transform: translateX(4px); }
+  }
+  #field { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0; }
+
+  /* Meniul secret */
+  #menu {
+    z-index: 20; display: grid; place-items: center;
+    background: rgba(0, 0, 0, .78); opacity: 0; pointer-events: none;
+    transition: opacity .7s ease;
+  }
+  #menu.open { opacity: 1; pointer-events: auto; }
+  #menu ul { list-style: none; padding: 0; display: grid; gap: .4rem; text-align: center; }
+  #menu button {
+    background: none; border: 0; color: var(--paper); font: inherit;
+    font-size: clamp(1.5rem, 5.5vw, 2.1rem); font-weight: 300; letter-spacing: .08em;
+    padding: .45rem 1.5rem; cursor: pointer; opacity: .55; transition: opacity .25s;
+  }
+  #menu button:hover, #menu button:focus-visible, #menu button.on { opacity: 1; outline: none; }
+  #menu button:focus-visible, #menu button.on {
+    text-decoration: underline; text-underline-offset: .3em; text-decoration-thickness: 1px;
+  }
+
+  /* Scenele apar jos, sub meniu */
+  #scenes {
+    position: absolute; left: 0; right: 0;
+    bottom: max(2.2rem, calc(env(safe-area-inset-bottom, 0px) + 1.2rem));
+    display: flex; flex-wrap: wrap; justify-content: center; gap: .2rem .4rem;
+    padding: 0 1rem;
+  }
+  #scenes button { font-size: clamp(1.05rem, 3.8vw, 1.3rem); padding: .4rem .9rem; animation: rise .5s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+  #note {
+    position: fixed; left: 0; right: 0; bottom: 2rem; z-index: 60; text-align: center;
+    font-size: 1rem; letter-spacing: .15em; opacity: 0; transition: opacity .6s; pointer-events: none;
+  }
+  #note.on { opacity: .7; }
+
+  /* Colț secret pentru telefon */
+  #corner { position: fixed; left: 0; top: 0; width: 22vw; height: 22vw; max-width: 140px; max-height: 140px; z-index: 50; }
+  @media (prefers-reduced-motion: reduce) { #scenes button { animation: none; } .slot.cur { animation: none; } }
+</style>
+</head>
+<body>
+
+<video id="v" playsinline preload="auto"></video>
+<div id="dim" class="layer"></div>
+
+<div id="gate" class="layer" aria-hidden="true"><div id="slots"></div></div>
+<input id="field" type="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Cuvântul">
+
+<div id="menu" class="layer" role="dialog" aria-label="Meniu">
+  <ul>
+    <li><button data-do="pause">Pauză</button></li>
+    <li><button data-do="resume">Reluare</button></li>
+    <li><button data-do="act1">Mergi la Act 1</button></li>
+    <li><button data-do="act2">Mergi la Act 2</button></li>
+  </ul>
+  <div id="scenes"></div>
+</div>
+
+<div id="start" class="layer"><p>Atinge ecranul pentru a începe</p></div>
+<div id="note"></div>
+<div id="corner"></div>
+
+<script>
+/* ====== SETĂRI (modifici doar aici) ====== */
+// Fișierele sunt în același folder cu index.html: scena1.mp4 ... scena10.mp4
+const SCENES   = Array.from({ length: 10 }, (_, i) => "scena" + (i + 1) + ".mp4");
+const ACT1_LAST = 4;                 // Act 1 = scenele 1–4, Act 2 = scenele 5–10
+const WORD     = "PERSPECTIVA";      // cuvântul de pe liniuțe (apare după ultima scenă din Act 1)
+const SECRET   = "MENIU";            // combinația secretă de litere care deschide meniul
+/* ========================================= */
+
+const $ = (id) => document.getElementById(id);
+const v = $("v"), dim = $("dim"), gate = $("gate"), slotsEl = $("slots"),
+      field = $("field"), menu = $("menu"), scenesBox = $("scenes"),
+      start = $("start"), note = $("note");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let stage = "idle";        // idle | scene | word | flash | end
+let cur = 1;               // scena curentă (1..SCENES.length)
+let letters = [];
+let buf = "";
+let menuOpen = false;
+let token = 0;             // invalidează secvențele rămase în urmă când se schimbă scena
+
+v.src = SCENES[0];         // se încarcă dinainte prima scenă
+v.addEventListener("error", () => {
+  note.textContent = "Nu găsesc fișierul " + v.getAttribute("src");
+  note.classList.add("on");
+  setTimeout(() => note.classList.remove("on"), 4000);
+});
+
+function fadeVideo(el, to, secs) {
+  el.style.transition = "opacity " + secs + "s ease";
+  el.style.opacity = to;
+}
+function ready() {
+  return new Promise((res) => {
+    if (v.readyState >= 3) return res();
+    const done = () => { v.removeEventListener("canplay", done); v.removeEventListener("error", done); res(); };
+    v.addEventListener("canplay", done);
+    v.addEventListener("error", done);
+    setTimeout(done, 8000);
+  });
+}
+
+/* ---------- Liniuțele ---------- */
+function renderSlots() {
+  slotsEl.innerHTML = "";
+  for (let i = 0; i < WORD.length; i++) {
+    const s = document.createElement("div");
+    s.className = "slot" + (i === letters.length ? " cur" : "");
+    s.textContent = letters[i] || "";
+    slotsEl.appendChild(s);
+  }
+}
+renderSlots();
+
+function resetGate() {
+  gate.classList.remove("on");
+  gate.setAttribute("aria-hidden", "true");
+  gate.style.transition = "none"; gate.style.opacity = "";
+  void gate.offsetWidth;
+  gate.style.transition = "";
+  dim.style.opacity = 0;
+  letters = [];
+  renderSlots();
+  field.blur();
+}
+
+/* ---------- Scene: fade out, apoi fade in ---------- */
+async function playScene(n, inSecs = 0.7, outSecs = 0.7) {
+  const t = ++token;
+  resetGate();
+  stage = "scene"; cur = n;
+  if (parseFloat(v.style.opacity || 0) > 0) {          // scena veche iese în negru
+    fadeVideo(v, 0, outSecs);
+    await wait(outSecs * 1000 + 30);
+    if (t !== token) return;
+  }
+  v.pause();
+  const src = SCENES[n - 1];
+  if (v.getAttribute("src") !== src) { v.src = src; v.load(); } else { v.currentTime = 0; }
+  await ready();
+  if (t !== token) return;
+  if (!menuOpen) v.play().catch(() => {});
+  fadeVideo(v, 1, inSecs);                              // scena nouă intră din negru
+}
+
+start.addEventListener("click", () => {
+  if (stage !== "idle") return;
+  start.classList.add("gone");
+  playScene(1, 3);
+});
+
+v.addEventListener("ended", async () => {
+  if (stage !== "scene") return;
+  const n = cur;
+  if (n === ACT1_LAST) {                                // sfârșit de Act 1 → cuvântul
+    const t = ++token;
+    stage = "word";
+    dim.style.opacity = 0.65;
+    await wait(reduced ? 600 : 2500);
+    if (t !== token) return;
+    gate.classList.add("on");
+    gate.removeAttribute("aria-hidden");
+    if (!menuOpen) field.focus({ preventScroll: true });
+  } else if (n === SCENES.length) {                     // sfârșit de film
+    const t = token;
+    await wait(1500);
+    if (t !== token) return;
+    fadeVideo(v, 0, 3);
+    stage = "end";
+  } else {
+    playScene(n + 1);                                   // fade out → fade in la scena următoare
+  }
+});
+
+gate.addEventListener("click", () => field.focus({ preventScroll: true }));
+
+/* ---------- Litere ---------- */
+function norm(c) { return c.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); }
+
+function pushChar(raw) {
+  if (menuOpen) return;
+  const c = norm(raw);
+  if (!/^[A-Z]$/.test(c)) return;
+  buf = (buf + c).slice(-20);
+
+  if (stage !== "word") {
+    if (buf.endsWith(SECRET)) openMenu();
+    return;
+  }
+  if (letters.length >= WORD.length) return;
+  letters.push(c);
+
+  if (buf.endsWith(SECRET) && letters.slice(-SECRET.length).join("") === SECRET) {
+    letters.splice(-SECRET.length);
+    renderSlots();
+    openMenu();
+    return;
+  }
+  renderSlots();
+  if (letters.length === WORD.length) submit();
+}
+
+async function submit() {
+  if (letters.join("") === WORD) {
+    stage = "flash";
+    field.blur();
+    flashToAct2();
+  } else {
+    slotsEl.classList.add("shake");
+    await wait(550);
+    slotsEl.classList.remove("shake");
+    letters = [];
+    renderSlots();
+  }
+}
+
+/* ---------- Flash pe text → fade în negru → Act 2 ---------- */
+async function flashToAct2() {
+  const t = ++token;
+  const lit  = { color: "#fff", borderBottomColor: "#fff", textShadow: "0 0 28px #fff, 0 0 8px #fff" };
+  const grey = { color: "#6f6f6f", borderBottomColor: "#6f6f6f", textShadow: "none" };
+  const frames = reduced
+    ? [{ ...grey, offset: 0 }, { ...lit, offset: 1 }]
+    : [
+        { color: "#f1f1ee", borderBottomColor: "rgba(241,241,238,.5)", textShadow: "none", offset: 0 },
+        { ...lit, offset: .1 }, { ...grey, offset: .24 }, { ...lit, offset: .38 },
+        { ...grey, offset: .54 }, { ...lit, offset: .7 }, { ...grey, offset: 1 }
+      ];
+  const anims = [...slotsEl.children].map((s) =>
+    s.animate(frames, { duration: reduced ? 600 : 1000, fill: "forwards" }));
+  await Promise.all(anims.map((a) => a.finished));
+  if (t !== token) { anims.forEach((a) => a.cancel()); return; }
+
+  gate.style.transition = "opacity 1.4s ease"; gate.style.opacity = 0;
+  dim.style.transition = "opacity 2s ease"; dim.style.opacity = 1;
+  await wait(2600);
+  if (t !== token) return;
+
+  v.pause(); v.style.transition = "none"; v.style.opacity = 0;   // negru complet
+  dim.style.transition = "none";
+  resetGate();
+  void dim.offsetWidth;
+  dim.style.transition = "";
+  playScene(ACT1_LAST + 1, 2.5);                                  // Act 2 intră din negru
+}
+
+/* ---------- Meniul secret ---------- */
+const actOf = (n) => (n <= ACT1_LAST ? 1 : 2);
+
+function openMenu() {
+  if (stage === "idle" || stage === "flash") return;
+  menuOpen = true;
+  if (stage === "scene" && !v.paused) v.pause();        // pauză automată
+  menu.classList.add("open");
+  field.blur();
+  menu.querySelector("button").focus({ preventScroll: true });
+}
+
+function closeMenu(resume = true) {
+  menuOpen = false;
+  menu.classList.remove("open");
+  clearScenes();
+  document.activeElement && document.activeElement.blur();
+  if (!resume) return;
+  if (stage === "scene") v.play().catch(() => {});
+  if (stage === "word") field.focus({ preventScroll: true });
+}
+
+function clearScenes() {
+  scenesBox.innerHTML = ""; scenesBox.dataset.act = "";
+  menu.querySelectorAll("[data-do^=act]").forEach((b) => b.classList.remove("on"));
+}
+
+function showScenes(act) {
+  if (scenesBox.dataset.act === String(act)) { clearScenes(); return; }   // al doilea tap îl ascunde
+  clearScenes();
+  scenesBox.dataset.act = act;
+  menu.querySelector("[data-do=act" + act + "]").classList.add("on");
+  const from = act === 1 ? 1 : ACT1_LAST + 1;
+  const to   = act === 1 ? ACT1_LAST : SCENES.length;
+  for (let i = from; i <= to; i++) {
+    const b = document.createElement("button");
+    b.dataset.scene = i;
+    b.textContent = "Scena " + i;
+    b.style.animationDelay = (i - from) * 40 + "ms";
+    scenesBox.appendChild(b);
+  }
+}
+
+menu.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) { closeMenu(true); return; }
+  if (b.dataset.scene) { closeMenu(false); playScene(+b.dataset.scene, 1.2, 0.6); return; }
+  const a = b.dataset.do;
+  if (a === "pause")  { v.pause(); }
+  if (a === "resume") { closeMenu(true); }
+  if (a === "act1")   { showScenes(1); }
+  if (a === "act2")   { showScenes(2); }
+});
+
+/* ---------- Tastatură ---------- */
+window.addEventListener("keydown", (e) => {
+  if (menuOpen) {
+    if (e.key === "Escape") { closeMenu(true); return; }
+    const keys = ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"];
+    if (keys.includes(e.key)) {
+      e.preventDefault();
+      const all = [...menu.querySelectorAll("button")];
+      const i = all.indexOf(document.activeElement);
+      const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+      all[(i + d + all.length) % all.length].focus();
+    }
+    return;
+  }
+  if (e.key === "Backspace" && stage === "word") { letters.pop(); renderSlots(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.length === 1 && document.activeElement !== field) pushChar(e.key);
+});
+
+field.addEventListener("input", () => {
+  const val = field.value;
+  field.value = "";
+  for (const ch of val) pushChar(ch);
+});
+
+/* ---------- Colț secret pentru telefon: 5 atingeri rapide ---------- */
+let taps = [];
+$("corner").addEventListener("click", () => {
+  const now = Date.now();
+  taps = taps.filter((t) => now - t < 2500).concat(now);
+  if (taps.length >= 5) { taps = []; menuOpen ? closeMenu(true) : openMenu(); }
+});
+</script>
+</body>
+</html>
