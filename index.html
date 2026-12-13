@@ -26,7 +26,7 @@
   }
   #dim { background: #000; opacity: 0; transition: opacity 2.5s ease; pointer-events: none; }
 
-  /* Titlul */
+  /* Titlul final */
   #title {
     display: grid; place-items: center; text-align: center; z-index: 5;
     padding: 0 6vw; opacity: 0; pointer-events: none; transition: opacity 3s ease;
@@ -99,7 +99,7 @@
 
   #note {
     position: fixed; left: 0; right: 0; bottom: 2rem; z-index: 60; text-align: center;
-    font-size: 1rem; letter-spacing: .15em; opacity: 0; transition: opacity .6s; pointer-events: none;
+    font-size: .95rem; line-height: 1.5; letter-spacing: .06em; padding: 0 1.2rem; opacity: 0; transition: opacity .6s; pointer-events: none;
   }
   #note.on { opacity: .7; }
 
@@ -166,11 +166,14 @@ let outStarted = false;
 
 vids[0].src = ITEMS[0];
 vids[1].src = ITEMS[1];
-vids.forEach((el) => el.addEventListener("error", (e) => {
-  note.textContent = "Nu găsesc fișierul " + e.target.getAttribute("src");
-  note.classList.add("on");
-  setTimeout(() => note.classList.remove("on"), 4000);
-}));
+vids.forEach((el) => {
+  el.addEventListener("error", (e) => {
+    const f = e.target.getAttribute("src");
+    note.textContent = f;
+    note.classList.add("on");
+  });
+  el.addEventListener("playing", () => note.classList.remove("on"));
+});
 
 function fadeVideo(el, to, secs) {
   el.style.transition = "opacity " + secs + "s ease";
@@ -228,17 +231,19 @@ async function playScene(n, inSecs = FADE, outSecs = FADE) {
   }
   v.pause();
   const src = ITEMS[n - 1], o = other();
-  if (o.getAttribute("src") === src && o.readyState >= 3) {   // scena era deja încărcată
-    o.currentTime = 0; v = o;
+  if (o.getAttribute("src") === src) {                  // scena e deja pregătită în celălalt video
+    v = o;
   } else if (v.getAttribute("src") !== src) {
     v.src = src; v.load();
-  } else {
-    v.currentTime = 0;
   }
+  if (v.readyState > 0) v.currentTime = 0;
   v.style.transition = "none"; v.style.opacity = 0; void v.offsetWidth;
-  await ready(v);
+  if (menuOpen) {                                       // meniul e deschis: nu pornește sub el
+    await ready(v);
+  } else {
+    try { await Promise.race([v.play(), wait(8000)]); } catch (e) {}
+  }
   if (t !== token) return;
-  if (!menuOpen) v.play().catch(() => {});
   fadeVideo(v, 1, inSecs);                              // scena nouă intră din negru
   preloadNext(n);
 }
@@ -246,6 +251,9 @@ async function playScene(n, inSecs = FADE, outSecs = FADE) {
 start.addEventListener("click", () => {
   if (stage !== "idle") return;
   start.classList.add("gone");
+  const o = vids[1];                                    // deblochează redarea și pentru al doilea video
+  o.muted = true;
+  o.play().then(() => { o.pause(); o.currentTime = 0; o.muted = false; }).catch(() => { o.muted = false; });
   playScene(1, 3);
 });
 
@@ -260,13 +268,13 @@ start.addEventListener("click", () => {
 })();
 
 function advance() {
-  const next = cur + 1, o = other();
-  if (o.getAttribute("src") !== ITEMS[next - 1] || o.readyState < 3) { playScene(next); return; }
+  const next = cur + 1, o = other(), src = ITEMS[next - 1];
+  if (o.getAttribute("src") !== src) { o.src = src; o.load(); }
   ++token;
   cur = next; outStarted = false;
   v.style.transition = "none"; v.style.opacity = 0;     // scena veche, deja stinsă
   v = o;
-  v.currentTime = 0;
+  if (v.readyState > 0) v.currentTime = 0;
   v.style.transition = "none"; v.style.opacity = 0; void v.offsetWidth;
   v.play().catch(() => {});                             // pornește exact în clipa în care s-a terminat cealaltă
   fadeVideo(v, 1, FADE);
