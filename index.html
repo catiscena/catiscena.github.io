@@ -26,6 +26,18 @@
   }
   #dim { background: #000; opacity: 0; transition: opacity 2.5s ease; pointer-events: none; }
 
+  /* Titlul final */
+  #title {
+    display: grid; place-items: center; text-align: center; z-index: 5;
+    padding: 0 6vw; opacity: 0; pointer-events: none; transition: opacity 3s ease;
+  }
+  #title:not(.on) { transition-duration: .8s; }
+  #title.on { opacity: 1; }
+  #title h1 {
+    font-weight: 300; font-size: clamp(2.8rem, 12vw, 8.5rem);
+    letter-spacing: .06em; line-height: 1.05; text-wrap: balance;
+  }
+
   /* Start */
   #start {
     display: grid; place-items: center; z-index: 40; background: #000;
@@ -98,7 +110,9 @@
 </head>
 <body>
 
-<video id="v" playsinline preload="auto"></video>
+<video id="v1" playsinline preload="auto"></video>
+<video id="v2" playsinline preload="auto"></video>
+<div id="title" class="layer" aria-hidden="true"><h1>Concurs de talente</h1></div>
 <div id="dim" class="layer"></div>
 
 <div id="gate" class="layer" aria-hidden="true"><div id="slots"></div></div>
@@ -120,46 +134,61 @@
 
 <script>
 /* ====== SETĂRI (modifici doar aici) ====== */
-// Fișierele sunt în același folder cu index.html: scena1.mp4 ... scena10.mp4
-const SCENES   = Array.from({ length: 10 }, (_, i) => "scena" + (i + 1) + ".mp4");
-const ACT1_LAST = 4;                 // Act 1 = scenele 1–4, Act 2 = scenele 5–10
-const WORD     = "PERSPECTIVA";      // cuvântul de pe liniuțe (apare după ultima scenă din Act 1)
-const SECRET   = "MENIU";            // combinația secretă de litere care deschide meniul
+// Fișierele sunt în același folder cu index.html: scena1.mp4 ... scena9.mp4 și distributie.mp4
+const SCENE_COUNT = 9;               // Act 1 = scenele 1–4, Act 2 = scenele 5–9
+const ACT1_LAST   = 4;
+const DISTRIBUTIE = "distributie.mp4";   // rulează după ultima scenă, urmat de titlul "Concurs de talente"
+const WORD        = "PERSPECTIVA";   // cuvântul de pe liniuțe (apare după ultima scenă din Act 1)
+const SECRET      = "MENIU";         // combinația secretă de litere care deschide meniul
+const FADE        = 0.6;             // durata fade-ului dintre scene (secunde)
 /* ========================================= */
 
+const ITEMS = Array.from({ length: SCENE_COUNT }, (_, i) => "scena" + (i + 1) + ".mp4").concat(DISTRIBUTIE);
+
 const $ = (id) => document.getElementById(id);
-const v = $("v"), dim = $("dim"), gate = $("gate"), slotsEl = $("slots"),
-      field = $("field"), menu = $("menu"), scenesBox = $("scenes"),
-      start = $("start"), note = $("note");
+const vids = [$("v1"), $("v2")];
+const dim = $("dim"), gate = $("gate"), slotsEl = $("slots"), field = $("field"),
+      menu = $("menu"), scenesBox = $("scenes"), start = $("start"), note = $("note"),
+      titleEl = $("title");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+let v = vids[0];                       // video-ul activ; celălalt își încarcă dinainte scena următoare
+const other = () => (v === vids[0] ? vids[1] : vids[0]);
+
 let stage = "idle";        // idle | scene | word | flash | end
-let cur = 1;               // scena curentă (1..SCENES.length)
+let cur = 1;               // elementul curent din ITEMS (1..ITEMS.length)
 let letters = [];
 let buf = "";
 let menuOpen = false;
 let token = 0;             // invalidează secvențele rămase în urmă când se schimbă scena
+let outStarted = false;
 
-v.src = SCENES[0];         // se încarcă dinainte prima scenă
-v.addEventListener("error", () => {
-  note.textContent = "Nu găsesc fișierul " + v.getAttribute("src");
+vids[0].src = ITEMS[0];
+vids[1].src = ITEMS[1];
+vids.forEach((el) => el.addEventListener("error", (e) => {
+  note.textContent = "Nu găsesc fișierul " + e.target.getAttribute("src");
   note.classList.add("on");
   setTimeout(() => note.classList.remove("on"), 4000);
-});
+}));
 
 function fadeVideo(el, to, secs) {
   el.style.transition = "opacity " + secs + "s ease";
   el.style.opacity = to;
 }
-function ready() {
+function ready(el) {
   return new Promise((res) => {
-    if (v.readyState >= 3) return res();
-    const done = () => { v.removeEventListener("canplay", done); v.removeEventListener("error", done); res(); };
-    v.addEventListener("canplay", done);
-    v.addEventListener("error", done);
+    if (el.readyState >= 3) return res();
+    const done = () => { el.removeEventListener("canplay", done); el.removeEventListener("error", done); res(); };
+    el.addEventListener("canplay", done);
+    el.addEventListener("error", done);
     setTimeout(done, 8000);
   });
+}
+function preloadNext(n) {              // scena următoare stă gata în celălalt video
+  if (n >= ITEMS.length) return;
+  const o = other(), src = ITEMS[n];
+  if (o.getAttribute("src") !== src) { o.src = src; o.load(); }
 }
 
 /* ---------- Liniuțele ---------- */
@@ -186,23 +215,32 @@ function resetGate() {
   field.blur();
 }
 
-/* ---------- Scene: fade out, apoi fade in ---------- */
-async function playScene(n, inSecs = 0.7, outSecs = 0.7) {
+/* ---------- Pornire / salt la o scenă (cu fade out, apoi fade in) ---------- */
+async function playScene(n, inSecs = FADE, outSecs = FADE) {
   const t = ++token;
   resetGate();
-  stage = "scene"; cur = n;
+  titleEl.classList.remove("on");
+  stage = "scene"; cur = n; outStarted = false;
   if (parseFloat(v.style.opacity || 0) > 0) {          // scena veche iese în negru
     fadeVideo(v, 0, outSecs);
     await wait(outSecs * 1000 + 30);
     if (t !== token) return;
   }
   v.pause();
-  const src = SCENES[n - 1];
-  if (v.getAttribute("src") !== src) { v.src = src; v.load(); } else { v.currentTime = 0; }
-  await ready();
+  const src = ITEMS[n - 1], o = other();
+  if (o.getAttribute("src") === src && o.readyState >= 3) {   // scena era deja încărcată
+    o.currentTime = 0; v = o;
+  } else if (v.getAttribute("src") !== src) {
+    v.src = src; v.load();
+  } else {
+    v.currentTime = 0;
+  }
+  v.style.transition = "none"; v.style.opacity = 0; void v.offsetWidth;
+  await ready(v);
   if (t !== token) return;
   if (!menuOpen) v.play().catch(() => {});
   fadeVideo(v, 1, inSecs);                              // scena nouă intră din negru
+  preloadNext(n);
 }
 
 start.addEventListener("click", () => {
@@ -211,28 +249,55 @@ start.addEventListener("click", () => {
   playScene(1, 3);
 });
 
-v.addEventListener("ended", async () => {
-  if (stage !== "scene") return;
-  const n = cur;
-  if (n === ACT1_LAST) {                                // sfârșit de Act 1 → cuvântul
-    const t = ++token;
-    stage = "word";
-    dim.style.opacity = 0.65;
-    await wait(reduced ? 600 : 2500);
-    if (t !== token) return;
-    gate.classList.add("on");
-    gate.removeAttribute("aria-hidden");
-    if (!menuOpen) field.focus({ preventScroll: true });
-  } else if (n === SCENES.length) {                     // sfârșit de film
-    const t = token;
-    await wait(1500);
-    if (t !== token) return;
-    fadeVideo(v, 0, 3);
-    stage = "end";
-  } else {
-    playScene(n + 1);                                   // fade out → fade in la scena următoare
-  }
-});
+/* ---------- Trecerea între scene: fără pauză ---------- */
+// Spre sfârșitul scenei, imaginea se stinge în negru cât timp scena încă rulează;
+// la ultimul cadru, scena următoare pornește imediat și apare cu fade in.
+(function tick() {
+  requestAnimationFrame(tick);
+  if (stage !== "scene" || v.paused || !isFinite(v.duration) || cur === ACT1_LAST || outStarted) return;
+  const rem = v.duration - v.currentTime;
+  if (rem <= FADE + 0.05) { outStarted = true; fadeVideo(v, 0, Math.max(rem, 0.15)); }
+})();
+
+function advance() {
+  const next = cur + 1, o = other();
+  if (o.getAttribute("src") !== ITEMS[next - 1] || o.readyState < 3) { playScene(next); return; }
+  ++token;
+  cur = next; outStarted = false;
+  v.style.transition = "none"; v.style.opacity = 0;     // scena veche, deja stinsă
+  v = o;
+  v.currentTime = 0;
+  v.style.transition = "none"; v.style.opacity = 0; void v.offsetWidth;
+  v.play().catch(() => {});                             // pornește exact în clipa în care s-a terminat cealaltă
+  fadeVideo(v, 1, FADE);
+  preloadNext(next);
+}
+
+async function wordStage() {
+  const t = ++token;
+  stage = "word";
+  dim.style.opacity = 0.65;
+  await wait(reduced ? 600 : 2500);
+  if (t !== token) return;
+  gate.classList.add("on");
+  gate.removeAttribute("aria-hidden");
+  if (!menuOpen) field.focus({ preventScroll: true });
+}
+
+async function showTitle() {
+  const t = token;
+  stage = "end";
+  await wait(500);
+  if (t !== token) return;
+  titleEl.classList.add("on");
+}
+
+vids.forEach((el) => el.addEventListener("ended", (e) => {
+  if (e.target !== v || stage !== "scene") return;
+  if (cur === ACT1_LAST) wordStage();                    // sfârșit de Act 1 → cuvântul
+  else if (cur === ITEMS.length) showTitle();            // după distribuție → titlul
+  else advance();
+}));
 
 gate.addEventListener("click", () => field.focus({ preventScroll: true }));
 
@@ -307,8 +372,6 @@ async function flashToAct2() {
 }
 
 /* ---------- Meniul secret ---------- */
-const actOf = (n) => (n <= ACT1_LAST ? 1 : 2);
-
 function openMenu() {
   if (stage === "idle" || stage === "flash") return;
   menuOpen = true;
@@ -339,13 +402,20 @@ function showScenes(act) {
   scenesBox.dataset.act = act;
   menu.querySelector("[data-do=act" + act + "]").classList.add("on");
   const from = act === 1 ? 1 : ACT1_LAST + 1;
-  const to   = act === 1 ? ACT1_LAST : SCENES.length;
+  const to   = act === 1 ? ACT1_LAST : SCENE_COUNT;
   for (let i = from; i <= to; i++) {
     const b = document.createElement("button");
     b.dataset.scene = i;
     b.textContent = "Scena " + i;
     b.style.animationDelay = (i - from) * 40 + "ms";
     scenesBox.appendChild(b);
+  }
+  if (act === 2) {                                    // sub Act 2 apare și Distribuție
+    const d = document.createElement("button");
+    d.dataset.scene = ITEMS.length;
+    d.textContent = "Distribuție";
+    d.style.animationDelay = (to - from + 1) * 40 + "ms";
+    scenesBox.appendChild(d);
   }
 }
 
